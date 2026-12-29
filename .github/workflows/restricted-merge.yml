@@ -1,63 +1,42 @@
-name: Restricted dependency merge
+name: Fast-forward reviewed Dependabot PR
+
 on:
   issue_comment:
     types: [created]
+
 permissions: {}
+
 jobs:
   merge:
-    if: github.event.issue.pull_request && github.event.comment.user.id == 343111139
+    if: >-
+      github.repository == 'Hanssen0-Alter-Ego/dependabot-merge-smoke-20261229' &&
+      github.run_attempt == '1' &&
+      github.event.issue.pull_request != null &&
+      github.event.comment.user.id == 343111139 &&
+      startsWith(github.event.comment.body, '/dependabot-merge ')
+    # Serialize authorized attempts only. The server also enforces fast-forward.
+    concurrency:
+      group: dependabot-merge
+      cancel-in-progress: false
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
+      actions: read
       contents: write
       pull-requests: read
-      actions: read
     steps:
-      - name: Validate exact review and merge fixture
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python3 - <<'PY'
-          import os, json, subprocess, re, sys, base64
-          def api(path, method="GET", body=None):
-              cmd=["gh","api","--method",method,path]
-              if body is not None: cmd += ["--input","-"]
-              data=subprocess.check_output(cmd,input=json.dumps(body).encode() if body is not None else None)
-              return json.loads(data)
-          def reject(message):
-              print("REFUSED: "+message)
-              sys.exit(0)
-          repo=os.environ["GITHUB_REPOSITORY"]
-          ev=json.load(open(os.environ["GITHUB_EVENT_PATH"]))
-          if ev["comment"]["user"]["id"] != 343111139 or ev["sender"]["id"] != 343111139:
-              reject("unexpected reviewer")
-          match=re.fullmatch(r"/dependabot-merge ([0-9a-f]{40})",ev["comment"]["body"])
-          if not match: reject("not an exact merge receipt")
-          sha=match.group(1)
-          n=ev["issue"]["number"]
-          pr=api(f"/repos/{repo}/pulls/{n}")
-          if pr["user"]["login"]!="dependabot[bot]" or pr["user"]["id"]!=49699333:
-              reject("not authentic Dependabot PR")
-          if pr["state"]!="open" or pr["draft"] or pr["base"]["ref"]!="main" or pr["head"]["sha"]!=sha:
-              reject("PR not ready or stale SHA")
-          files=api(f"/repos/{repo}/pulls/{n}/files?per_page=100")
-          if pr["changed_files"] != len(files) or {f["filename"] for f in files}!={"package.json"}:
-              reject("unexpected diff scope")
-          def manifest(ref):
-              value=api(f"/repos/{repo}/contents/package.json?ref={ref}")
-              return json.loads(base64.b64decode(value["content"]))
-          base=manifest(pr["base"]["sha"])
-          head=manifest(sha)
-          if base["devDependencies"]!={"picocolors":"1.1.0"} or head["devDependencies"]!={"picocolors":"1.1.1"}:
-              reject("not the selected fixture patch")
-          if {k:v for k,v in base.items() if k!="devDependencies"}!={k:v for k,v in head.items() if k!="devDependencies"}:
-              reject("manifest changes outside fixture")
-          runs=api(f"/repos/{repo}/actions/workflows/pr-ci.yml/runs?event=pull_request&head_sha={sha}&per_page=100")["workflow_runs"]
-          if not runs or runs[0]["head_sha"]!=sha or runs[0]["conclusion"]!="success" or runs[0]["status"]!="completed":
-              reject("no successful latest exact-head CI")
-          current=api(f"/repos/{repo}/pulls/{n}")
-          if current["head"]["sha"]!=sha or current["base"]["sha"]!=pr["base"]["sha"] or current["mergeable"] is not True:
-              reject("head/base changed or mergeability unknown")
-          result=api(f"/repos/{repo}/pulls/{n}/merge","PUT",{"sha":sha,"merge_method":"merge","commit_title":"Merge verified fixture dependency update"})
-          print("MERGE RESULT:", json.dumps({k:result.get(k) for k in ("merged","sha","message")}))
-          if not result.get("merged"): sys.exit(1)
-          PY
+      - name: Check out trusted default-branch workflow revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Fast-forward to the reviewed commit
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        with:
+          script: |
+            const merge = require('./scripts/dependabot-merge.cjs');
+            await merge({ github, context, core, policy: {
+              baseBranch: "main",
+              requiredWorkflows: ["pr-ci.yml"],
+            } });

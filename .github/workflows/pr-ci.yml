@@ -1,4 +1,6 @@
 name: Fixture PR CI
+run-name: >-
+  ${{ format('PR #{0} {1} {2}: {3}', github.event.pull_request.number, github.event.pull_request.base.sha, github.event.pull_request.head.sha, github.event.pull_request.title) }}
 on:
   pull_request:
     branches: [main]
