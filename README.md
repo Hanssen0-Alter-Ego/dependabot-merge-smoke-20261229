@@ -1,2 +1,3 @@
-# dependabot-merge-smoke-20261229
-Isolated synthetic fixture: comment-gated Dependabot merge and post-merge CI smoke test.
+# Isolated dependency merge smoke test
+
+Synthetic fixture only. No production code, data, or secrets. Tests read-only PR checks, narrowly scoped comment-triggered merging, and downstream push CI.
