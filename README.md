@@ -1,3 +1,3 @@
 # Isolated dependency merge smoke test
 
-Synthetic fixture only. No production code, data, or secrets. Tests read-only PR checks, narrowly scoped comment-triggered merging, and downstream push CI.
+Negative control: a human-authored branch must never be auto-merged.
